@@ -1,0 +1,19 @@
+{
+  "name": "DailyPulse 日常打卡",
+  "short_name": "DailyPulse",
+  "description": "植物主题的日常任务、积分与愿望记录应用。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#023832",
+  "theme_color": "#023832",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./assets/cartoon-stickers.jpg",
+      "sizes": "any",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
