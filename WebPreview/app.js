@@ -1,6 +1,10 @@
 const STORAGE_KEY = "dailyPulse.webPreview.v1";
+const AUTH_KEY = "dailyPulse.webPreview.auth.v1";
+const SESSION_KEY = "dailyPulse.webPreview.session.v1";
 const DAILY_TASK_RESET_KEY = "dailyPulse.webPreview.dailyTasksCleared.v1";
 const DAILY_TASK_SCHEDULE_RESET_KEY = "dailyPulse.webPreview.dailyTasksScheduleReset.v2";
+const FULL_COMPLETION_BONUS_POINTS = 20;
+const FULL_COMPLETION_SETTLEMENT_HOUR = 23;
 
 const difficultyPoints = {
   easy: 5,
@@ -44,12 +48,12 @@ const initialState = {
     { id: cryptoId(), role: "assistant", content: "我在这里。你可以告诉我今天的状态，我们一起把计划调得轻一点、舒服一点。", createdAt: new Date().toISOString() }
   ],
   awardedStreakMilestones: [],
-  awardedFullCompletionDays: []
+  awardedFullCompletionDays: [],
+  pendingFullCompletionDays: []
 };
 
-let state = loadState();
-clearDailyTasksForThisPreview();
-clearPreviousCalendarTasks();
+let authSession = loadAuthSession();
+let state = null;
 let activeTab = "today";
 let displayedMonth = startOfMonth(new Date());
 let interactionEffects = null;
@@ -75,7 +79,24 @@ document.querySelectorAll(".tab-button").forEach(button => {
   });
 });
 
-render();
+boot();
+
+function boot() {
+  if (!authSession) {
+    state = null;
+    renderAuthGate();
+    return;
+  }
+
+  state = loadState();
+  clearDailyTasksForThisPreview();
+  clearPreviousCalendarTasks();
+  settleFullCompletionBonuses();
+  document.querySelector(".tabbar")?.removeAttribute("hidden");
+  activeTab = "today";
+  document.querySelectorAll(".tab-button").forEach(tab => tab.classList.toggle("active", tab.dataset.tab === activeTab));
+  render();
+}
 
 function initializeLivingBackground() {
   const motion = {
@@ -275,6 +296,10 @@ function initializeInteractionEffects() {
 }
 
 function render() {
+  if (!authSession) {
+    renderAuthGate();
+    return;
+  }
   stopLiquidEther?.();
   stopLiquidEther = null;
   stopLightfall?.();
@@ -282,6 +307,7 @@ function render() {
   stopEditorialMotion?.();
   stopEditorialMotion = null;
   document.body.dataset.scene = activeTab;
+  settleFullCompletionBonuses();
   recomputeStreak();
   if (activeTab === "today") renderToday();
   if (activeTab === "calendar") renderCalendar();
@@ -289,10 +315,54 @@ function render() {
   if (activeTab === "profile") renderProfile();
 }
 
+function renderAuthGate() {
+  stopLiquidEther?.();
+  stopLiquidEther = null;
+  stopLightfall?.();
+  stopLightfall = null;
+  stopEditorialMotion?.();
+  stopEditorialMotion = null;
+  document.body.dataset.scene = "auth";
+  document.querySelector(".tabbar")?.setAttribute("hidden", "");
+  closeModal();
+
+  app.innerHTML = `
+    <section class="auth-screen">
+      <div class="auth-panel">
+        <div class="auth-brand">
+          <span class="cartoon-sticker sticker-sprout" aria-hidden="true"></span>
+          <span class="eyebrow">DAILYPULSE</span>
+          <h1>先登录，再开始今天。</h1>
+          <p>把打卡、积分和愿望留在自己的账号里。</p>
+        </div>
+
+        <form class="auth-form" id="auth-form">
+          <label class="small-muted" for="auth-name">账号</label>
+          <input class="field" id="auth-name" name="name" autocomplete="username" maxlength="24" placeholder="输入账号名" required>
+          <label class="small-muted" for="auth-password">密码</label>
+          <input class="field" id="auth-password" name="password" type="password" autocomplete="current-password" minlength="4" placeholder="至少 4 位" required>
+          <button class="primary-btn" type="submit">登录</button>
+          <button class="secondary-btn" data-auth-register type="button">创建账号</button>
+        </form>
+      </div>
+    </section>
+  `;
+
+  const form = document.querySelector("#auth-form");
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    await signInFromForm(form);
+  });
+  bind("[data-auth-register]", "click", async () => {
+    await registerFromForm(form);
+  });
+}
+
 function renderToday() {
   const rate = completionRate(todayKey());
   const todayHabits = activeHabits(todayKey());
   const completedCount = todayHabits.filter(habit => isCompleted(habit.id, todayKey())).length;
+  const settlementNote = fullCompletionSettlementNote(todayKey());
 
   app.innerHTML = `
     <section class="screen today-screen today-editorial">
@@ -319,9 +389,10 @@ function renderToday() {
         <section class="today-motion-module stats-motion-module">
           <span class="module-motion-title" aria-hidden="true">SCORE</span>
           <div class="grid-2 stats-grid today-bento-stats">
-            ${statCard("今日积分", `+${pointsEarned(todayKey())}`, "✦", "orange", "today")}
+            ${statCard("今日积分", `+${dayPointsTotal(todayKey())}`, "✦", "orange", "today")}
             ${statCard("总积分", state.user.totalPoints, "★", "", "all")}
           </div>
+          ${settlementNote ? `<div class="settlement-note">${settlementNote}</div>` : ""}
         </section>
 
         <section class="today-motion-module tasks-motion-module">
@@ -870,6 +941,7 @@ function renderProfile() {
         ${actionRow("✦", "愿望墙", "看看已经点亮的时刻", "wall")}
         ${actionRow("📈", "数据统计", "查看完成率和积分变化", "stats")}
         ${actionRow("🎨", "主题设置", "P1：入口已预留", "theme")}
+        ${actionRow("⇥", "退出登录", "回到账号入口", "logout")}
         ${actionRow("↺", "重置演示数据", "清空浏览器里的本地保存", "reset", true)}
       </div>
     </section>
@@ -887,6 +959,10 @@ function renderProfile() {
     if (action === "wall") openWishWall();
     if (action === "stats") openStats();
     if (action === "theme") showToast("主题设置已预留。");
+    if (action === "logout") {
+      signOut();
+      return;
+    }
     if (action === "reset") {
       if (confirm("确定重置演示数据？")) {
         clearStoredState();
@@ -999,7 +1075,10 @@ function openPointsDetail(scope) {
 
   const bonusRows = state.awardedFullCompletionDays
     .filter(date => !isToday || date === todayKey())
-    .map(date => ({ title: "当日全部完成奖励", icon: "✦", date, points: 20, createdAt: `${date}T23:59:00` }));
+    .map(date => ({ title: "当日全部完成奖励", icon: "✦", date, points: FULL_COMPLETION_BONUS_POINTS, createdAt: `${date}T23:00:00` }));
+  const pendingRows = state.pendingFullCompletionDays
+    .filter(date => !isToday || date === todayKey())
+    .map(date => ({ title: "当日全部完成奖励（23:00待结算）", icon: "◷", date, points: FULL_COMPLETION_BONUS_POINTS, createdAt: `${date}T23:00:00`, pending: true }));
   const streakBonusMap = { 3: 10, 7: 20, 15: 40, 30: 100 };
   const streakRows = isToday ? [] : state.awardedStreakMilestones.map(streak => ({
     title: `连续打卡 ${streak} 天奖励`,
@@ -1008,9 +1087,9 @@ function openPointsDetail(scope) {
     points: streakBonusMap[streak] || 0,
     createdAt: ""
   }));
-  const entries = [...records, ...bonusRows, ...streakRows]
+  const entries = [...records, ...bonusRows, ...pendingRows, ...streakRows]
     .sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)));
-  const detailTotal = entries.reduce((sum, entry) => sum + entry.points, 0);
+  const detailTotal = entries.reduce((sum, entry) => sum + (entry.pending ? 0 : entry.points), 0);
   const title = isToday ? "今日已完成事项" : "全部积分明细";
   const summary = isToday ? pointsEarned(todayKey()) + bonusRows.reduce((sum, row) => sum + row.points, 0) : state.user.totalPoints;
 
@@ -1030,9 +1109,9 @@ function openPointsDetail(scope) {
           <span class="points-detail-icon">${entry.icon}</span>
           <div class="points-detail-main">
             <strong>${escapeHtml(entry.title)}</strong>
-            <span>${escapeHtml(entry.date)}</span>
+            <span>${escapeHtml(entry.pending ? `${entry.date} · 23:00结算` : entry.date)}</span>
           </div>
-          <strong class="points-detail-value">+${entry.points}</strong>
+          <strong class="points-detail-value">${entry.pending ? "待+" : "+"}${entry.points}</strong>
         </div>
       `).join("") : `<div class="empty">完成一项任务后，这里会记录对应积分。</div>`}
     </div>
@@ -1321,7 +1400,7 @@ function openWishWall() {
 
 function openStats() {
   const days = lastDays(7);
-  const maxPoints = Math.max(20, ...days.map(key => pointsEarned(key)));
+  const maxPoints = Math.max(20, ...days.map(key => dayPointsTotal(key)));
   const completedCounts = activeHabits().map(habit => ({
     habit,
     count: state.records.filter(record => record.habitId === habit.id && record.isCompleted).length
@@ -1343,7 +1422,7 @@ function openStats() {
       <h3 style="margin-top:0">近 7 天积分</h3>
       <div class="bar-chart">
         ${days.map(key => {
-          const points = pointsEarned(key);
+          const points = dayPointsTotal(key);
           return `<div class="bar-wrap"><div class="bar" style="height:${Math.max(8, points / maxPoints * 128)}px"></div><span class="small-muted">${Number(key.slice(-2))}</span></div>`;
         }).join("")}
       </div>
@@ -1367,9 +1446,12 @@ function toggleHabit(habitId, key) {
     existing.isCompleted = false;
     state.user.totalPoints = Math.max(0, state.user.totalPoints - existing.pointsEarned);
     existing.pointsEarned = 0;
+    if (state.pendingFullCompletionDays.includes(key)) {
+      state.pendingFullCompletionDays = state.pendingFullCompletionDays.filter(day => day !== key);
+    }
     if (state.awardedFullCompletionDays.includes(key)) {
       state.awardedFullCompletionDays = state.awardedFullCompletionDays.filter(day => day !== key);
-      state.user.totalPoints = Math.max(0, state.user.totalPoints - 20);
+      state.user.totalPoints = Math.max(0, state.user.totalPoints - FULL_COMPLETION_BONUS_POINTS);
     }
     showToast("已撤销这次打卡。");
   } else if (existing) {
@@ -1534,9 +1616,13 @@ function deleteHabit(habitId) {
 function awardBonuses(key, previousRate, basePoints) {
   const newRate = completionRate(key);
   if (key === todayKey() && previousRate < 1 && newRate === 1 && !state.awardedFullCompletionDays.includes(key)) {
-    state.user.totalPoints += 20;
-    state.awardedFullCompletionDays.push(key);
-    showToast("今天全部完成，额外 +20 积分。");
+    if (canSettleFullCompletionBonus(key)) {
+      settleFullCompletionBonusForDay(key);
+      showToast(`今天全部完成，额外 +${FULL_COMPLETION_BONUS_POINTS} 积分已结算。`);
+    } else if (!state.pendingFullCompletionDays.includes(key)) {
+      state.pendingFullCompletionDays.push(key);
+      showToast(`今天全部完成，额外 +${FULL_COMPLETION_BONUS_POINTS} 积分将在 23:00 结算。`);
+    }
     return;
   }
 
@@ -1551,6 +1637,40 @@ function awardBonuses(key, previousRate, basePoints) {
   }
 
   showToast(`已完成，+${basePoints} 积分。`);
+}
+
+function settleFullCompletionBonuses() {
+  if (!state?.pendingFullCompletionDays?.length) return;
+  let didSettle = false;
+  state.pendingFullCompletionDays.slice().forEach(key => {
+    if (!canSettleFullCompletionBonus(key)) return;
+    if (!isFullCompletionEligible(key)) {
+      state.pendingFullCompletionDays = state.pendingFullCompletionDays.filter(day => day !== key);
+      didSettle = true;
+      return;
+    }
+    settleFullCompletionBonusForDay(key);
+    didSettle = true;
+  });
+  if (didSettle) saveState();
+}
+
+function settleFullCompletionBonusForDay(key) {
+  if (state.awardedFullCompletionDays.includes(key)) return;
+  state.pendingFullCompletionDays = state.pendingFullCompletionDays.filter(day => day !== key);
+  state.awardedFullCompletionDays.push(key);
+  state.user.totalPoints += FULL_COMPLETION_BONUS_POINTS;
+}
+
+function canSettleFullCompletionBonus(key) {
+  if (key < todayKey()) return true;
+  if (key > todayKey()) return false;
+  return new Date().getHours() >= FULL_COMPLETION_SETTLEMENT_HOUR;
+}
+
+function isFullCompletionEligible(key) {
+  const habits = activeHabits(key);
+  return habits.length > 0 && habits.every(habit => isCompleted(habit.id, key));
 }
 
 function updateNote(habitId, key, note) {
@@ -1667,10 +1787,25 @@ function pointsEarned(key) {
     .reduce((sum, record) => sum + record.pointsEarned, 0);
 }
 
+function dayPointsTotal(key) {
+  const settledFullCompletionBonus = state.awardedFullCompletionDays.includes(key) ? FULL_COMPLETION_BONUS_POINTS : 0;
+  return pointsEarned(key) + settledFullCompletionBonus;
+}
+
+function fullCompletionSettlementNote(key) {
+  if (state.pendingFullCompletionDays.includes(key)) {
+    return `今日全部完成奖励 +${FULL_COMPLETION_BONUS_POINTS} 将在 23:00 结算。`;
+  }
+  if (state.awardedFullCompletionDays.includes(key)) {
+    return `今日全部完成奖励 +${FULL_COMPLETION_BONUS_POINTS} 已在 23:00 结算。`;
+  }
+  return "";
+}
+
 function daySummary(key) {
   return {
     rate: completionRate(key),
-    points: pointsEarned(key)
+    points: dayPointsTotal(key)
   };
 }
 
@@ -1897,9 +2032,151 @@ function bindAll(selector, eventName, handler) {
   document.querySelectorAll(selector).forEach(target => target.addEventListener(eventName, handler));
 }
 
+async function registerFromForm(form) {
+  const data = new FormData(form);
+  const displayName = String(data.get("name") || "").trim().slice(0, 24);
+  const password = String(data.get("password") || "");
+  const accountId = normalizeAccountId(displayName);
+
+  if (!accountId || password.length < 4) {
+    showToast("请输入账号和至少 4 位密码。");
+    return;
+  }
+
+  const auth = loadAuthStore();
+  if (auth.accounts[accountId]) {
+    showToast("这个账号已经存在，请直接登录。");
+    return;
+  }
+
+  auth.accounts[accountId] = {
+    id: accountId,
+    displayName,
+    passwordHash: await hashPassword(accountId, password),
+    createdAt: new Date().toISOString()
+  };
+  saveAuthStore(auth);
+  authSession = { accountId, displayName, signedInAt: new Date().toISOString() };
+  saveAuthSession(authSession);
+  migrateAnonymousStateToAccount(displayName);
+  showToast("账号已创建。");
+  boot();
+}
+
+async function signInFromForm(form) {
+  const data = new FormData(form);
+  const displayName = String(data.get("name") || "").trim().slice(0, 24);
+  const password = String(data.get("password") || "");
+  const accountId = normalizeAccountId(displayName);
+  const account = loadAuthStore().accounts[accountId];
+
+  if (!account) {
+    showToast("账号不存在，可以先创建账号。");
+    return;
+  }
+
+  if (account.passwordHash !== await hashPassword(accountId, password)) {
+    showToast("密码不正确。");
+    return;
+  }
+
+  authSession = { accountId, displayName: account.displayName, signedInAt: new Date().toISOString() };
+  saveAuthSession(authSession);
+  showToast("欢迎回来。");
+  boot();
+}
+
+function signOut() {
+  authSession = null;
+  state = null;
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // The next render still returns to the login gate.
+  }
+  renderAuthGate();
+}
+
+function loadAuthStore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(AUTH_KEY));
+    if (saved && typeof saved.accounts === "object" && saved.accounts) return saved;
+  } catch {
+    // Continue with an empty account store when localStorage is blocked.
+  }
+  return { accounts: {} };
+}
+
+function saveAuthStore(auth) {
+  try {
+    localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
+  } catch {
+    // Login remains available for the current page lifetime only.
+  }
+}
+
+function loadAuthSession() {
+  try {
+    const session = JSON.parse(localStorage.getItem(SESSION_KEY));
+    const account = session?.accountId ? loadAuthStore().accounts[session.accountId] : null;
+    if (account) return { accountId: account.id, displayName: account.displayName, signedInAt: session.signedInAt || "" };
+  } catch {
+    // Treat storage failures as signed out.
+  }
+  return null;
+}
+
+function saveAuthSession(session) {
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // Session can still continue in memory.
+  }
+}
+
+function normalizeAccountId(value) {
+  const normalized = String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return normalized ? encodeURIComponent(normalized) : "";
+}
+
+async function hashPassword(accountId, password) {
+  const text = `${accountId}:${password}`;
+  if (window.crypto?.subtle && window.TextEncoder) {
+    const data = new TextEncoder().encode(text);
+    const digest = await window.crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  return `fallback:${btoa(unescape(encodeURIComponent(text)))}`;
+}
+
+function accountStorageSuffix() {
+  return authSession?.accountId ? `.${authSession.accountId}` : "";
+}
+
+function stateStorageKey() {
+  return `${STORAGE_KEY}${accountStorageSuffix()}`;
+}
+
+function resetFlagKey(baseKey) {
+  return `${baseKey}${accountStorageSuffix()}`;
+}
+
+function migrateAnonymousStateToAccount(displayName) {
+  try {
+    const targetKey = stateStorageKey();
+    if (localStorage.getItem(targetKey)) return;
+    const anonymousState = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (!anonymousState?.user || !Array.isArray(anonymousState.habits)) return;
+    anonymousState.user = { ...anonymousState.user, name: anonymousState.user.name || displayName };
+    localStorage.setItem(targetKey, JSON.stringify(anonymousState));
+  } catch {
+    // Migration is best-effort; a fresh account state is created if it fails.
+  }
+}
+
 function loadState() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    const saved = JSON.parse(localStorage.getItem(stateStorageKey()));
     if (saved?.user && Array.isArray(saved.habits)) {
       return normalizeState(saved);
     }
@@ -1907,12 +2184,15 @@ function loadState() {
     // Some embedded browsers block localStorage for file:// pages.
     // The preview still works with in-memory data in that case.
   }
-  return structuredCloneSafe(initialState);
+  const fresh = structuredCloneSafe(initialState);
+  if (authSession?.displayName) fresh.user.name = authSession.displayName;
+  return fresh;
 }
 
 function saveState() {
+  if (!state) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(stateStorageKey(), JSON.stringify(state));
   } catch {
     // Keep the preview interactive when local persistence is unavailable.
   }
@@ -1920,7 +2200,7 @@ function saveState() {
 
 function clearStoredState() {
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(stateStorageKey());
   } catch {
     // Nothing to clear in in-memory preview mode.
   }
@@ -1928,11 +2208,12 @@ function clearStoredState() {
 
 function clearDailyTasksForThisPreview() {
   try {
-    if (localStorage.getItem(DAILY_TASK_RESET_KEY) === "1") return;
+    const key = resetFlagKey(DAILY_TASK_RESET_KEY);
+    if (localStorage.getItem(key) === "1") return;
     state.habits = [];
     state.records = [];
     saveState();
-    localStorage.setItem(DAILY_TASK_RESET_KEY, "1");
+    localStorage.setItem(key, "1");
   } catch {
     // file:// previews without localStorage already use the empty default task list.
   }
@@ -1940,15 +2221,17 @@ function clearDailyTasksForThisPreview() {
 
 function clearPreviousCalendarTasks() {
   try {
-    if (localStorage.getItem(DAILY_TASK_SCHEDULE_RESET_KEY) === "1") return;
+    const key = resetFlagKey(DAILY_TASK_SCHEDULE_RESET_KEY);
+    if (localStorage.getItem(key) === "1") return;
     state.habits = [];
     state.records = [];
     state.user.totalPoints = 0;
     state.user.currentStreak = 0;
     state.awardedFullCompletionDays = [];
     state.awardedStreakMilestones = [];
+    state.pendingFullCompletionDays = [];
     saveState();
-    localStorage.setItem(DAILY_TASK_SCHEDULE_RESET_KEY, "1");
+    localStorage.setItem(key, "1");
   } catch {
     // file:// previews without localStorage already start from an empty task list.
   }
@@ -1973,7 +2256,8 @@ function normalizeState(saved) {
     wishes: Array.isArray(saved.wishes) ? saved.wishes : defaults.wishes,
     chatMessages: Array.isArray(saved.chatMessages) ? saved.chatMessages : defaults.chatMessages,
     awardedStreakMilestones: Array.isArray(saved.awardedStreakMilestones) ? saved.awardedStreakMilestones : [],
-    awardedFullCompletionDays: Array.isArray(saved.awardedFullCompletionDays) ? saved.awardedFullCompletionDays : []
+    awardedFullCompletionDays: Array.isArray(saved.awardedFullCompletionDays) ? saved.awardedFullCompletionDays : [],
+    pendingFullCompletionDays: Array.isArray(saved.pendingFullCompletionDays) ? saved.pendingFullCompletionDays : []
   };
 }
 
