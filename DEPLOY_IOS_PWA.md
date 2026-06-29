@@ -15,7 +15,7 @@
 
 - `WebPreview/`：静态 PWA 应用。
 - `WebPreview/manifest.webmanifest`：主屏幕安装信息。
-- `WebPreview/service-worker.js`：离线缓存，当前缓存版本为 `dailypulse-ios-v9`。
+- `WebPreview/service-worker.js`：离线缓存，当前缓存版本为 `dailypulse-ios-v10`。
 - `.github/workflows/deploy-webpreview.yml`：自动部署到 GitHub Pages。
 
 ## 发布步骤

@@ -2,7 +2,7 @@ const STORAGE_KEY = "dailyPulse.webPreview.v1";
 const DAILY_TASK_RESET_KEY = "dailyPulse.webPreview.dailyTasksCleared.v1";
 const DAILY_TASK_SCHEDULE_RESET_KEY = "dailyPulse.webPreview.dailyTasksScheduleReset.v2";
 const CFA_PLAN_VERSION_KEY = "dailyPulse.webPreview.cfaPlanSeeded.v1";
-const CFA_PLAN_VERSION = "cfa-l1-feb-2027-plan-v2";
+const CFA_PLAN_VERSION = "cfa-l1-feb-2027-plan-v3";
 const FULL_COMPLETION_BONUS_POINTS = 20;
 const FULL_COMPLETION_SETTLEMENT_HOUR = 23;
 
@@ -1269,6 +1269,7 @@ function renderProfile() {
         ${actionRow("🎁", "愿望库", "用积分兑换自己的奖励", "wishes")}
         ${actionRow("✦", "愿望墙", "看看已经点亮的时刻", "wall")}
         ${actionRow("📈", "数据统计", "查看完成率和积分变化", "stats")}
+        ${actionRow("📚", "CFA备考计划", "查看已内嵌的阶段安排和体能任务", "cfa-plan")}
         ${actionRow("🎨", "主题设置", "P1：入口已预留", "theme")}
         ${actionRow("↺", "重置演示数据", "清空浏览器里的本地保存", "reset", true)}
       </div>
@@ -1286,6 +1287,7 @@ function renderProfile() {
     if (action === "wishes") openWishLibrary();
     if (action === "wall") openWishWall();
     if (action === "stats") openStats();
+    if (action === "cfa-plan") openCfaPlanOverview();
     if (action === "theme") showToast("主题设置已预留。");
     if (action === "reset") {
       if (confirm("确定重置演示数据？")) {
@@ -1298,6 +1300,55 @@ function renderProfile() {
       }
     }
   });
+}
+
+function openCfaPlanOverview() {
+  const normalizedPlanHabits = cfaStudyPlanHabits.map(normalizeSeededPlanHabit);
+  const studyRows = normalizedPlanHabits.filter(habit => habit.planTag === "CFA一级二战");
+  const fitnessRows = normalizedPlanHabits.filter(habit => habit.planTag === "CFA暑期体能");
+
+  openModal(`
+    <div class="modal-head">
+      <h2>CFA备考计划</h2>
+      <button class="icon-btn" data-close-modal type="button">×</button>
+    </div>
+    <div class="plain-card">
+      <strong>主复习目标</strong>
+      <div class="small-muted" style="margin-top:6px">预备周到 7/5 结束，7/6 进入财报；12/31 前完成主复习，1月只做保温。7/1-8/1 已穿插拳击和运动任务。</div>
+    </div>
+    <h3 class="modal-section-title">CFA阶段安排</h3>
+    <div class="row-list">
+      ${studyRows.map(cfaPlanRow).join("")}
+    </div>
+    <h3 class="modal-section-title">暑期体能安排</h3>
+    <div class="row-list">
+      ${fitnessRows.map(cfaPlanRow).join("")}
+    </div>
+  `, { modalClass: "profile-editor-modal" });
+}
+
+function cfaPlanRow(habit) {
+  return `
+    <div class="plain-card profile-row">
+      <div class="row-icon">${habit.icon}</div>
+      <div>
+        <strong>${escapeHtml(habit.title)}</strong>
+        <div class="small-muted">${escapeHtml(formatPlanRange(habit))}</div>
+        <div class="small-muted">${escapeHtml(habit.targetDescription || "")}</div>
+      </div>
+    </div>
+  `;
+}
+
+function formatPlanRange(habit) {
+  const start = String(habit.startAt || "");
+  const end = String(habit.endAt || "");
+  const startDate = start.slice(0, 10);
+  const endDate = end.slice(0, 10);
+  const startTime = start.slice(11, 16);
+  const endTime = end.slice(11, 16);
+  if (startDate && startDate === endDate) return `${startDate} ${startTime}-${endTime}`;
+  return `${startDate} 至 ${endDate}`;
 }
 
 function openProfileEditor() {
@@ -1457,6 +1508,7 @@ function actionRow(icon, title, subtitle, action, danger = false) {
     wishes: "sticker-sprout",
     wall: "sticker-hang",
     stats: "sticker-tree",
+    "cfa-plan": "sticker-succulent",
     theme: "sticker-sunflower",
     reset: "sticker-cactus"
   };
@@ -2477,7 +2529,7 @@ function normalizeSeededPlanHabit(habit) {
     difficulty,
     points: habit.points || difficultyPoints[difficulty],
     isActive: true,
-    isDaily: Boolean(habit.isDaily),
+    isDaily: habit.isDaily === undefined ? true : Boolean(habit.isDaily),
     requiresPhoto: Boolean(habit.requiresPhoto),
     createdAt: habit.createdAt || habit.startAt.slice(0, 10),
     planTag: habit.planTag || "CFA一级二战"

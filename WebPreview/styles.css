@@ -1678,6 +1678,12 @@ button {
   margin: 0;
 }
 
+.modal-section-title {
+  margin: 18px 0 10px;
+  color: var(--text);
+  font-size: 16px;
+}
+
 .toast {
   position: fixed;
   left: 50%;
