@@ -2,7 +2,7 @@ const STORAGE_KEY = "dailyPulse.webPreview.v1";
 const DAILY_TASK_RESET_KEY = "dailyPulse.webPreview.dailyTasksCleared.v1";
 const DAILY_TASK_SCHEDULE_RESET_KEY = "dailyPulse.webPreview.dailyTasksScheduleReset.v2";
 const CFA_PLAN_VERSION_KEY = "dailyPulse.webPreview.cfaPlanSeeded.v1";
-const CFA_PLAN_VERSION = "cfa-l1-feb-2027-plan-v3";
+const CFA_PLAN_VERSION = "cfa-l1-feb-2027-plan-v4";
 const FULL_COMPLETION_BONUS_POINTS = 20;
 const FULL_COMPLETION_SETTLEMENT_HOUR = 23;
 
@@ -199,7 +199,7 @@ const summerExercisePlanHabits = [
   "08:30",
   "一周三次的半小时运动安排，优先轻力量、拉伸或慢跑。目的不是加压，而是保持备考期间的体能和睡眠质量。",
   "🏃",
-  "easy"
+  "medium"
 ));
 
 const cfaStudyPlanHabits = [
