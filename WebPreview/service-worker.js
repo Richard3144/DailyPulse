@@ -1,4 +1,4 @@
-const CACHE_NAME = "dailypulse-ios-v7";
+const CACHE_NAME = "dailypulse-ios-v9";
 const APP_SHELL = [
   "./",
   "./index.html",

@@ -1,8 +1,8 @@
 const STORAGE_KEY = "dailyPulse.webPreview.v1";
-const AUTH_KEY = "dailyPulse.webPreview.auth.v1";
-const SESSION_KEY = "dailyPulse.webPreview.session.v1";
 const DAILY_TASK_RESET_KEY = "dailyPulse.webPreview.dailyTasksCleared.v1";
 const DAILY_TASK_SCHEDULE_RESET_KEY = "dailyPulse.webPreview.dailyTasksScheduleReset.v2";
+const CFA_PLAN_VERSION_KEY = "dailyPulse.webPreview.cfaPlanSeeded.v1";
+const CFA_PLAN_VERSION = "cfa-l1-feb-2027-plan-v2";
 const FULL_COMPLETION_BONUS_POINTS = 20;
 const FULL_COMPLETION_SETTLEMENT_HOUR = 23;
 
@@ -25,6 +25,385 @@ const modeLabels = {
   pregnancy: "孕妈模式",
   normal: "普通模式"
 };
+
+const encouragementProfiles = [
+  {
+    name: "晨光型",
+    eyebrow: "QUIET MORNING",
+    title: "从一个很小的开始出发。",
+    heroNote: "把任务拆轻一点，让今天先有一个温柔的起点。",
+    aiSubtitle: "像晨光一样慢慢靠近今天，不催促你。",
+    greetings: {
+      morning: "早上好，先把今天打开一点点。",
+      afternoon: "午后好，慢一点也能继续往前。",
+      evening: "晚上好，今天已经留下了你的痕迹。"
+    },
+    encouragement: {
+      full: "今天已经收尾得很漂亮，把这份踏实感留给自己。",
+      partial: "你已经完成了 ${percent}%，节奏正在被你找回来。",
+      low: "先完成一件小事就好，今天不需要一下子变完美。"
+    },
+    fallback: "我们先把目标缩小到最容易开始的一步。小一点，也算数。"
+  },
+  {
+    name: "稳行型",
+    eyebrow: "STEADY ROUTE",
+    title: "稳稳地走，比用力冲更重要。",
+    heroNote: "规律不是压力，是给自己留下一条能回来走的路。",
+    aiSubtitle: "偏向务实拆解，帮你把计划落到下一步。",
+    greetings: {
+      morning: "早上好，今天先抓住一个确定动作。",
+      afternoon: "午后好，继续做一件能推进的小事。",
+      evening: "晚上好，稳定出现本身就很有力量。"
+    },
+    encouragement: {
+      full: "今天的任务已经闭环，状态很稳。",
+      partial: "你已经完成了 ${percent}%，再补一小步就更完整。",
+      low: "不用急，先选一个最明确的任务开始。"
+    },
+    fallback: "先看下一步：选一个任务、定一个时间、完成它。掌控感会回来。"
+  },
+  {
+    name: "月光型",
+    eyebrow: "SOFT RESET",
+    title: "允许自己慢慢恢复。",
+    heroNote: "疲惫的时候，轻一点的计划反而更容易坚持。",
+    aiSubtitle: "更关注休息、恢复和不自责的日常陪伴。",
+    greetings: {
+      morning: "早上好，今天可以温柔一点开始。",
+      afternoon: "午后好，先照顾状态，再安排任务。",
+      evening: "晚上好，辛苦了，今天可以慢慢收回来。"
+    },
+    encouragement: {
+      full: "今天你照顾好了节奏，也照顾好了自己。",
+      partial: "你已经完成了 ${percent}%，这已经是认真生活的证据。",
+      low: "如果今天很累，完成一个最轻的任务也很好。"
+    },
+    fallback: "先确认身体和情绪的电量，再决定今天保留哪一个小目标。"
+  },
+  {
+    name: "新芽型",
+    eyebrow: "FRESH SPROUT",
+    title: "让今天长出一点新鲜感。",
+    heroNote: "给普通日子加一点游戏感，完成任务也可以轻快。",
+    aiSubtitle: "轻快一点、好玩一点，陪你把拖延变成开场。",
+    greetings: {
+      morning: "早上好，今天先点亮一个小成就。",
+      afternoon: "午后好，给自己续上一点行动力。",
+      evening: "晚上好，今天的进度也可以很可爱。"
+    },
+    encouragement: {
+      full: "今天全部点亮，漂亮收工。",
+      partial: "你已经完成了 ${percent}%，再点亮一点点就很棒。",
+      low: "先选一个最顺手的任务，给今天开个好头。"
+    },
+    fallback: "把任务变小、变具体、变好开始。先做 5 分钟也很可以。"
+  },
+  {
+    name: "灯塔型",
+    eyebrow: "CLEAR SIGNAL",
+    title: "把注意力带回真正重要的事。",
+    heroNote: "不追求满分，只保留今天最值得完成的方向。",
+    aiSubtitle: "帮你过滤噪音，回到清晰、可执行的选择。",
+    greetings: {
+      morning: "早上好，今天先确认一个重点。",
+      afternoon: "午后好，把精力放回最重要的一件事。",
+      evening: "晚上好，回看一下今天真正推进了什么。"
+    },
+    encouragement: {
+      full: "今天的重点已经完成，给自己一个明确的肯定。",
+      partial: "你已经完成了 ${percent}%，方向是清楚的。",
+      low: "先别铺太开，今天只抓一个最重要的动作。"
+    },
+    fallback: "先删掉不必要的任务，留下最关键的一步。清晰比数量更重要。"
+  }
+];
+
+const personalNudges = [
+  "今天只需要证明一次：你可以开始。",
+  "先照顾节奏，再追求结果。",
+  "把今天做小，反而更容易做完。",
+  "不急着变好，先让自己回到轨道。",
+  "完成一件小事，也是在认真生活。",
+  "给今天留一个清楚的落点。",
+  "少一点自责，多一点可执行。",
+  "你的稳定出现，本身就值得记录。",
+  "先把第一步做出来，后面会轻一些。",
+  "今天的你，不需要和昨天一样。"
+];
+
+function oneTimePlanHabit(idPrefix, date, title, startTime, endTime, targetDescription, icon, difficulty = "medium") {
+  return {
+    id: `${idPrefix}-${date}`,
+    title,
+    icon,
+    difficulty,
+    points: difficultyPoints[difficulty],
+    startAt: `${date}T${startTime}`,
+    endAt: `${date}T${endTime}`,
+    isDaily: false,
+    requiresPhoto: false,
+    targetDescription,
+    planTag: "CFA暑期体能"
+  };
+}
+
+const boxingPlanHabits = [
+  "2026-07-01",
+  "2026-07-03",
+  "2026-07-05",
+  "2026-07-07",
+  "2026-07-09",
+  "2026-07-11",
+  "2026-07-13",
+  "2026-07-15",
+  "2026-07-17",
+  "2026-07-19",
+  "2026-07-21",
+  "2026-07-23",
+  "2026-07-25",
+  "2026-07-27",
+  "2026-07-29",
+  "2026-07-31"
+].map(date => oneTimePlanHabit(
+  "boxing",
+  date,
+  "暑期拳击课 1小时",
+  "18:30",
+  "19:30",
+  "7/1-8/1 暑期体能安排：每两天一次拳击课。当天CFA学习保留主任务，拳击后只做轻量错题或公式复盘，避免晚上再塞重课。",
+  "🥊",
+  "medium"
+));
+
+const summerExercisePlanHabits = [
+  "2026-07-02",
+  "2026-07-04",
+  "2026-07-07",
+  "2026-07-09",
+  "2026-07-11",
+  "2026-07-14",
+  "2026-07-16",
+  "2026-07-18",
+  "2026-07-21",
+  "2026-07-23",
+  "2026-07-25",
+  "2026-07-28",
+  "2026-07-30",
+  "2026-08-01"
+].map(date => oneTimePlanHabit(
+  "summer-exercise",
+  date,
+  "暑期运动 30分钟",
+  "08:00",
+  "08:30",
+  "一周三次的半小时运动安排，优先轻力量、拉伸或慢跑。目的不是加压，而是保持备考期间的体能和睡眠质量。",
+  "🏃",
+  "easy"
+));
+
+const cfaStudyPlanHabits = [
+  {
+    id: "cfa-2026-0629-0712-kickoff",
+    title: "CFA预备周：搭建系统与复盘数量/经济",
+    startAt: "2026-06-29T20:30",
+    endAt: "2026-07-05T22:30",
+    isDaily: true,
+    targetDescription: "预备周缩短至7/5：完成资料归档、考试窗口确认、Excel错题表模板；复盘已完成的数量与经济学框架，每天60-90分钟即可，不在预备周扩新科目。"
+  },
+  {
+    id: "cfa-2026-0713-0719-fsa-a",
+    title: "CFA第1周：财报上 + 课后题",
+    startAt: "2026-07-06T20:00",
+    endAt: "2026-07-12T22:30",
+    isDaily: true,
+    targetDescription: "存货、长期资产、所得税、长期负债；完成对应原版书课后题。重点标记GAAP vs IFRS、资本化/费用化、折旧、DTA/DTL、债券记账。7/7、7/9、7/11 有体能任务，晚间复盘不超过2小时。"
+  },
+  {
+    id: "cfa-2026-0720-0726-fsa-corp",
+    title: "CFA第2周：财报下 + 公司金融",
+    startAt: "2026-07-13T20:00",
+    endAt: "2026-07-19T22:30",
+    isDaily: true,
+    targetDescription: "租赁、养老金、股权激励、财报质量；公司金融全部框架与课后题。公司金融提速，为财报复盘留时间。拳击日只做必要题量，周末补齐。"
+  },
+  {
+    id: "cfa-2026-0727-0802-fi",
+    title: "CFA第3周：固定收益全科",
+    startAt: "2026-07-20T20:00",
+    endAt: "2026-07-26T22:30",
+    isDaily: true,
+    targetDescription: "听完固收框架课并完成全部课后题。重点：收益率定义、久期/凸性、ABS/MBS现金流；把衍生品优势迁移到债券定价。"
+  },
+  {
+    id: "cfa-2026-0803-0809-equity-pm",
+    title: "CFA第4周：权益投资 + 组合管理",
+    startAt: "2026-07-27T20:00",
+    endAt: "2026-08-02T22:30",
+    isDaily: true,
+    targetDescription: "完成两科框架课和课后题。重点：行业分析、指数加权、CML vs SML、CAL线，并与数量统计指标联动。7/31拳击、8/1运动后结束暑期体能穿插期。"
+  },
+  {
+    id: "cfa-2026-0810-0816-deriv-alt",
+    title: "CFA第5周：衍生品 + 另类投资",
+    startAt: "2026-08-03T20:00",
+    endAt: "2026-08-09T22:30",
+    isDaily: true,
+    targetDescription: "衍生品1.5倍速过框架，另类完整过；完成两科课后题。衍生品目标正确率90%以上，重点期权策略、互换定价、另类费用结构。"
+  },
+  {
+    id: "cfa-2026-0817-0823-ethics",
+    title: "CFA第6周：道德七大准则首轮",
+    startAt: "2026-08-10T20:00",
+    endAt: "2026-08-16T22:30",
+    isDaily: true,
+    targetDescription: "完成道德框架课与课后题，GIPS可暂缓。不追求高正确率，重点识别常见违规场景和关键词。"
+  },
+  {
+    id: "cfa-2026-0824-0831-red-list",
+    title: "CFA暑期收口：红字错题清单",
+    startAt: "2026-08-17T20:00",
+    endAt: "2026-08-23T22:30",
+    isDaily: true,
+    targetDescription: "用一个下午回看8科错题；Excel红字标出科目、Reading、知识点、题号、错误原因。这份清单就是9-10月考点剖析课目录。"
+  },
+  {
+    id: "cfa-2026-0824-0831-buffer",
+    title: "CFA暑期缓冲：补漏与轻量二刷",
+    startAt: "2026-08-24T20:00",
+    endAt: "2026-08-31T22:00",
+    isDaily: true,
+    targetDescription: "合理性校验后的缓冲周：不再强行开新主线，专门补齐暑期因拳击、运动或临时事务造成的缺口；整理公式表雏形，确保9月可以进入碎片化精准突破。"
+  },
+  {
+    id: "cfa-2026-0901-0906-fragment-start",
+    title: "CFA第7周：碎片化突破启动",
+    startAt: "2026-09-01T20:30",
+    endAt: "2026-09-06T22:30",
+    targetDescription: "工作日每天1.5-2小时：通勤循环听道德专项课，晚间只听红字错题对应切片；周末8小时专项刷财报/固收。"
+  },
+  {
+    id: "cfa-2026-0907-0913-fsa-fi-hard",
+    title: "CFA第8周：财报/固收硬骨头一刷",
+    startAt: "2026-09-07T20:30",
+    endAt: "2026-09-13T22:30",
+    targetDescription: "只攻克反复错的财报与固收考点。每个切片10-20分钟，听完立即做例题；同类题目标不再错第二次。"
+  },
+  {
+    id: "cfa-2026-0914-0920-corp-equity-pm",
+    title: "CFA第9周：公司金融/权益/组合补洞",
+    startAt: "2026-09-14T20:30",
+    endAt: "2026-09-20T22:30",
+    targetDescription: "围绕红字清单补公司金融、权益和组合管理。周末做专项题，更新错题表并划掉已彻底掌握的题。"
+  },
+  {
+    id: "cfa-2026-0921-0927-deriv-alt-review",
+    title: "CFA第10周：衍生品保持强项 + 另类补短",
+    startAt: "2026-09-21T20:30",
+    endAt: "2026-09-27T22:30",
+    targetDescription: "衍生品保持90%正确率；另类重点费用、估值与风险收益特征。通勤继续道德，每天10题保持手感。"
+  },
+  {
+    id: "cfa-2026-0928-1004-half-mock-1",
+    title: "CFA第11周：半模考1 + 道德专项",
+    startAt: "2026-09-28T20:30",
+    endAt: "2026-10-04T22:30",
+    targetDescription: "完成第一次上午半模考2小时15分钟；考后复盘到知识点。道德专项课继续循环听，建立案例本能反应。"
+  },
+  {
+    id: "cfa-2026-1005-1011-half-mock-review",
+    title: "CFA第12周：半模考复盘 + 弱科专项",
+    startAt: "2026-10-05T20:30",
+    endAt: "2026-10-11T22:30",
+    targetDescription: "把半模考错题拆回Reading，回看考点剖析课；周末集中刷弱科题库，确保同类题不再重复错。"
+  },
+  {
+    id: "cfa-2026-1012-1018-half-mock-2",
+    title: "CFA第13周：半模考2 + 节奏校准",
+    startAt: "2026-10-12T20:30",
+    endAt: "2026-10-18T22:30",
+    targetDescription: "完成第二次上午半模考；记录时间分配、猜题比例和科目正确率。低于65%的科目进入最终硬骨头清单。"
+  },
+  {
+    id: "cfa-2026-1019-1031-stage2-close",
+    title: "CFA第14-15周：第二阶段收口",
+    startAt: "2026-10-19T20:30",
+    endAt: "2026-10-31T22:30",
+    targetDescription: "更新错题表，划掉已掌握题；剩余红字题就是11-12月串讲与模考要攻克的最终目标。"
+  },
+  {
+    id: "cfa-2026-1102-1108-review-1",
+    title: "CFA第16周：题库扫尾 + 串讲1/4",
+    startAt: "2026-11-02T20:00",
+    endAt: "2026-11-08T22:30",
+    targetDescription: "开始64h串讲首刷，1.5倍速全面扫描；遇到生疏点立刻暂停做题。道德每天5题保温。"
+  },
+  {
+    id: "cfa-2026-1109-1115-review-2",
+    title: "CFA第17周：串讲2/4 + 未做题清空",
+    startAt: "2026-11-09T20:00",
+    endAt: "2026-11-15T22:30",
+    targetDescription: "推进串讲第二段，清空对应题库未做题。每晚先看错题再听课，避免被熟悉章节消耗时间。"
+  },
+  {
+    id: "cfa-2026-1116-1122-review-3",
+    title: "CFA第18周：串讲3/4 + 硬骨头专题",
+    startAt: "2026-11-16T20:00",
+    endAt: "2026-11-22T22:30",
+    targetDescription: "串讲第三段；集中处理财报、固收、道德里的硬骨头。错题必须写出错因：概念混淆、公式不熟、审题失误或时间不足。"
+  },
+  {
+    id: "cfa-2026-1123-1129-review-4",
+    title: "CFA第19周：串讲4/4 + 题海扫尾",
+    startAt: "2026-11-23T20:00",
+    endAt: "2026-11-29T22:30",
+    targetDescription: "完成64h串讲第一遍；题库未做题清空。月底前形成模考前最终公式表雏形。"
+  },
+  {
+    id: "cfa-2026-1130-1206-mock-1",
+    title: "CFA第20周：全真Mock 1-2",
+    startAt: "2026-11-30T20:00",
+    endAt: "2026-12-06T22:30",
+    targetDescription: "周六、周日各完成一套完整上午+下午模拟，严格计时；考后花同等时间复盘，回归串讲对应章节。"
+  },
+  {
+    id: "cfa-2026-1207-1213-mock-2",
+    title: "CFA第21周：全真Mock 3-4",
+    startAt: "2026-12-07T20:00",
+    endAt: "2026-12-13T22:30",
+    targetDescription: "继续每周两套全真模考。目标：总正确率接近或超过70%，道德不低于稳态水平，弱科必须有明确复盘动作。"
+  },
+  {
+    id: "cfa-2026-1214-1220-mock-3",
+    title: "CFA第22周：全真Mock 5-6",
+    startAt: "2026-12-14T20:00",
+    endAt: "2026-12-20T22:30",
+    targetDescription: "模考进入稳定输出期。每套卷记录正确率、耗时、低分科目；复盘目标是消灭整块知识盲区，而不只是记答案。"
+  },
+  {
+    id: "cfa-2026-1221-1227-final-errors",
+    title: "CFA第23周：错题回炉 + 75%稳定线",
+    startAt: "2026-12-21T20:00",
+    endAt: "2026-12-27T22:30",
+    targetDescription: "停止盲目扩题，重做三阶段错题。月底模考正确率稳定75%以上即视为完成主复习。"
+  },
+  {
+    id: "cfa-2026-1228-1231-origin",
+    title: "CFA年末收官：回归错题与公式",
+    startAt: "2026-12-28T20:00",
+    endAt: "2026-12-31T22:30",
+    targetDescription: "1月前完成主复习：停止新题，2倍速过串讲讲义，整理4-5页A4公式表，确认剩余问题都能定位到错题表。"
+  },
+  {
+    id: "cfa-2027-0101-0131-warm",
+    title: "CFA 1月保温：错题20道 + 公式 + 道德",
+    startAt: "2027-01-01T20:30",
+    endAt: "2027-01-31T21:45",
+    targetDescription: "主复习已在12月完成；1月只保温。每天20道旧错题、翻公式表、回顾道德七大准则关键词；考前一周停止新题并调整作息。"
+  },
+  ...boxingPlanHabits,
+  ...summerExercisePlanHabits
+];
 
 const initialState = {
   user: {
@@ -52,7 +431,6 @@ const initialState = {
   pendingFullCompletionDays: []
 };
 
-let authSession = loadAuthSession();
 let state = null;
 let activeTab = "today";
 let displayedMonth = startOfMonth(new Date());
@@ -82,15 +460,10 @@ document.querySelectorAll(".tab-button").forEach(button => {
 boot();
 
 function boot() {
-  if (!authSession) {
-    state = null;
-    renderAuthGate();
-    return;
-  }
-
   state = loadState();
   clearDailyTasksForThisPreview();
   clearPreviousCalendarTasks();
+  seedCfaStudyPlan();
   settleFullCompletionBonuses();
   document.querySelector(".tabbar")?.removeAttribute("hidden");
   activeTab = "today";
@@ -296,10 +669,6 @@ function initializeInteractionEffects() {
 }
 
 function render() {
-  if (!authSession) {
-    renderAuthGate();
-    return;
-  }
   stopLiquidEther?.();
   stopLiquidEther = null;
   stopLightfall?.();
@@ -315,54 +684,13 @@ function render() {
   if (activeTab === "profile") renderProfile();
 }
 
-function renderAuthGate() {
-  stopLiquidEther?.();
-  stopLiquidEther = null;
-  stopLightfall?.();
-  stopLightfall = null;
-  stopEditorialMotion?.();
-  stopEditorialMotion = null;
-  document.body.dataset.scene = "auth";
-  document.querySelector(".tabbar")?.setAttribute("hidden", "");
-  closeModal();
-
-  app.innerHTML = `
-    <section class="auth-screen">
-      <div class="auth-panel">
-        <div class="auth-brand">
-          <span class="cartoon-sticker sticker-sprout" aria-hidden="true"></span>
-          <span class="eyebrow">DAILYPULSE</span>
-          <h1>先登录，再开始今天。</h1>
-          <p>把打卡、积分和愿望留在自己的账号里。</p>
-        </div>
-
-        <form class="auth-form" id="auth-form">
-          <label class="small-muted" for="auth-name">账号</label>
-          <input class="field" id="auth-name" name="name" autocomplete="username" maxlength="24" placeholder="输入账号名" required>
-          <label class="small-muted" for="auth-password">密码</label>
-          <input class="field" id="auth-password" name="password" type="password" autocomplete="current-password" minlength="4" placeholder="至少 4 位" required>
-          <button class="primary-btn" type="submit">登录</button>
-          <button class="secondary-btn" data-auth-register type="button">创建账号</button>
-        </form>
-      </div>
-    </section>
-  `;
-
-  const form = document.querySelector("#auth-form");
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    await signInFromForm(form);
-  });
-  bind("[data-auth-register]", "click", async () => {
-    await registerFromForm(form);
-  });
-}
-
 function renderToday() {
   const rate = completionRate(todayKey());
   const todayHabits = activeHabits(todayKey());
   const completedCount = todayHabits.filter(habit => isCompleted(habit.id, todayKey())).length;
   const settlementNote = fullCompletionSettlementNote(todayKey());
+  const profile = encouragementProfile();
+  const nudge = personalNudge();
 
   app.innerHTML = `
     <section class="screen today-screen today-editorial">
@@ -378,10 +706,10 @@ function renderToday() {
         <span class="corner-sticker calendar-corner sticker-hang" aria-hidden="true"></span>
         <section class="botanical-hero magic-bento-card opening-hero">
         <div class="hero-copy">
-          <span class="eyebrow green-ink">ROOTED RHYTHM</span>
-          <h2>让今天长出一点秩序。</h2>
-          <p>${greeting()} ${encouragement(rate)}</p>
-          <span class="hero-note">训练、补水、阅读和恢复，都是在给身体与生活补充养分。</span>
+          <span class="eyebrow green-ink">${profile.eyebrow}</span>
+          <h2>${escapeHtml(profile.title)}</h2>
+          <p>${escapeHtml(greeting(profile))} ${escapeHtml(encouragement(rate, profile))}</p>
+          <span class="hero-note">${escapeHtml(profile.heroNote)} ${escapeHtml(nudge)}</span>
         </div>
         ${progressRing(rate)}
         </section>
@@ -864,6 +1192,7 @@ function initializeLightfall() {
 
 function renderAI() {
   const quick = ["今天不想运动怎么办？", "我想减肥，怎么安排？", "最近睡不好怎么办？", "今天感冒了，还能健身吗？", "我压力有点大"];
+  const profile = encouragementProfile();
 
   app.innerHTML = `
     <section class="screen">
@@ -873,7 +1202,7 @@ function renderAI() {
           <div>
             <span class="eyebrow green-ink">YOUR GROWTH COMPANION</span>
             <h1 class="screen-title">Pulse</h1>
-            <p class="screen-subtitle">温和、客观、不制造焦虑的日常陪伴。</p>
+            <p class="screen-subtitle">${escapeHtml(profile.aiSubtitle)}</p>
           </div>
         </div>
       </div>
@@ -916,7 +1245,7 @@ function renderProfile() {
         <div class="profile-copy">
           <span class="eyebrow">PERSONAL GROWTH</span>
           <h2>${escapeHtml(state.user.name)}</h2>
-          <div class="small-muted">${modeLabels[state.user.mode]}</div>
+          <div class="small-muted">${modeLabels[state.user.mode]} · ${escapeHtml(encouragementProfile().name)}</div>
           <p>${escapeHtml(state.user.signature || "写下一句想陪伴自己的话。")}</p>
         </div>
         <button class="icon-btn profile-edit-btn" data-edit-profile type="button" aria-label="编辑个人资料" title="编辑个人资料">✎</button>
@@ -941,7 +1270,6 @@ function renderProfile() {
         ${actionRow("✦", "愿望墙", "看看已经点亮的时刻", "wall")}
         ${actionRow("📈", "数据统计", "查看完成率和积分变化", "stats")}
         ${actionRow("🎨", "主题设置", "P1：入口已预留", "theme")}
-        ${actionRow("⇥", "退出登录", "回到账号入口", "logout")}
         ${actionRow("↺", "重置演示数据", "清空浏览器里的本地保存", "reset", true)}
       </div>
     </section>
@@ -959,14 +1287,11 @@ function renderProfile() {
     if (action === "wall") openWishWall();
     if (action === "stats") openStats();
     if (action === "theme") showToast("主题设置已预留。");
-    if (action === "logout") {
-      signOut();
-      return;
-    }
     if (action === "reset") {
       if (confirm("确定重置演示数据？")) {
         clearStoredState();
         state = structuredCloneSafe(initialState);
+        seedCfaStudyPlan();
         saveState();
         showToast("演示数据已重置。");
         render();
@@ -1734,6 +2059,7 @@ function sendChat(rawText) {
 
 function mockAIReply(text) {
   const lower = text.toLowerCase();
+  const profile = encouragementProfile();
   if (text.includes("减肥") || text.includes("减脂") || lower.includes("weight")) {
     return "减脂可以先从轻量调整开始，比如保证蛋白质摄入、减少含糖饮料、每天增加 20 分钟步行。我们不追求极端，先让身体舒服地进入节奏。";
   }
@@ -1749,7 +2075,7 @@ function mockAIReply(text) {
   if (text.includes("睡") || text.includes("失眠")) {
     return "睡眠这件事适合慢慢调。今晚可以先把目标缩小：提前 20 分钟放下屏幕，喝点温水，给身体一个准备休息的信号。";
   }
-  return `${modeEncouragement(state.user.mode)} 你可以告诉我今天卡住的地方，我们一起把计划调得更容易开始。`;
+  return `${modeEncouragement(state.user.mode)} ${profile.fallback}`;
 }
 
 function activeHabits(key = null) {
@@ -1760,7 +2086,8 @@ function activeHabits(key = null) {
 function isHabitScheduledForDate(habit, key) {
   const startKey = String(habit.startAt || habit.createdAt || "").slice(0, 10);
   if (!startKey) return Boolean(habit.isDaily);
-  return habit.isDaily ? key >= startKey : key === startKey;
+  const endKey = String(habit.endAt || "").slice(0, 10);
+  return habit.isDaily ? key >= startKey && (!endKey || key <= endKey) : key === startKey;
 }
 
 function redeemedWishes() {
@@ -1879,17 +2206,35 @@ function monthCells(monthDate) {
   return cells;
 }
 
-function greeting() {
-  const hour = new Date().getHours();
-  if (hour >= 5 && hour < 11) return "早上好，今天也慢慢来。";
-  if (hour >= 11 && hour < 18) return "午后好，给自己一点稳定节奏。";
-  return "晚上好，今天已经很棒了。";
+function encouragementProfile() {
+  const source = state?.user?.name || "guest";
+  const index = stableHash(source) % encouragementProfiles.length;
+  return encouragementProfiles[index];
 }
 
-function encouragement(rate) {
-  if (rate >= 1) return "今天全部完成了，记得把这份成就感收好。";
-  if (rate >= 0.6) return `你已经完成了 ${Math.round(rate * 100)}%，很棒了。`;
-  return "不是每天都要完美，持续出现就已经很好。";
+function personalNudge() {
+  const source = `${state?.user?.name || "guest"}:${todayKey()}`;
+  return personalNudges[stableHash(source) % personalNudges.length];
+}
+
+function stableHash(value) {
+  return Array.from(String(value)).reduce((hash, character) => {
+    return ((hash << 5) - hash + character.charCodeAt(0)) >>> 0;
+  }, 2166136261);
+}
+
+function greeting(profile = encouragementProfile()) {
+  const hour = new Date().getHours();
+  const name = state?.user?.name ? `${state.user.name}，` : "";
+  if (hour >= 5 && hour < 11) return `${name}${profile.greetings.morning}`;
+  if (hour >= 11 && hour < 18) return `${name}${profile.greetings.afternoon}`;
+  return `${name}${profile.greetings.evening}`;
+}
+
+function encouragement(rate, profile = encouragementProfile()) {
+  if (rate >= 1) return profile.encouragement.full;
+  if (rate >= 0.6) return profile.encouragement.partial.replace("${percent}", Math.round(rate * 100));
+  return profile.encouragement.low;
 }
 
 function modeEncouragement(mode) {
@@ -2032,146 +2377,12 @@ function bindAll(selector, eventName, handler) {
   document.querySelectorAll(selector).forEach(target => target.addEventListener(eventName, handler));
 }
 
-async function registerFromForm(form) {
-  const data = new FormData(form);
-  const displayName = String(data.get("name") || "").trim().slice(0, 24);
-  const password = String(data.get("password") || "");
-  const accountId = normalizeAccountId(displayName);
-
-  if (!accountId || password.length < 4) {
-    showToast("请输入账号和至少 4 位密码。");
-    return;
-  }
-
-  const auth = loadAuthStore();
-  if (auth.accounts[accountId]) {
-    showToast("这个账号已经存在，请直接登录。");
-    return;
-  }
-
-  auth.accounts[accountId] = {
-    id: accountId,
-    displayName,
-    passwordHash: await hashPassword(accountId, password),
-    createdAt: new Date().toISOString()
-  };
-  saveAuthStore(auth);
-  authSession = { accountId, displayName, signedInAt: new Date().toISOString() };
-  saveAuthSession(authSession);
-  migrateAnonymousStateToAccount(displayName);
-  showToast("账号已创建。");
-  boot();
-}
-
-async function signInFromForm(form) {
-  const data = new FormData(form);
-  const displayName = String(data.get("name") || "").trim().slice(0, 24);
-  const password = String(data.get("password") || "");
-  const accountId = normalizeAccountId(displayName);
-  const account = loadAuthStore().accounts[accountId];
-
-  if (!account) {
-    showToast("账号不存在，可以先创建账号。");
-    return;
-  }
-
-  if (account.passwordHash !== await hashPassword(accountId, password)) {
-    showToast("密码不正确。");
-    return;
-  }
-
-  authSession = { accountId, displayName: account.displayName, signedInAt: new Date().toISOString() };
-  saveAuthSession(authSession);
-  showToast("欢迎回来。");
-  boot();
-}
-
-function signOut() {
-  authSession = null;
-  state = null;
-  try {
-    localStorage.removeItem(SESSION_KEY);
-  } catch {
-    // The next render still returns to the login gate.
-  }
-  renderAuthGate();
-}
-
-function loadAuthStore() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(AUTH_KEY));
-    if (saved && typeof saved.accounts === "object" && saved.accounts) return saved;
-  } catch {
-    // Continue with an empty account store when localStorage is blocked.
-  }
-  return { accounts: {} };
-}
-
-function saveAuthStore(auth) {
-  try {
-    localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
-  } catch {
-    // Login remains available for the current page lifetime only.
-  }
-}
-
-function loadAuthSession() {
-  try {
-    const session = JSON.parse(localStorage.getItem(SESSION_KEY));
-    const account = session?.accountId ? loadAuthStore().accounts[session.accountId] : null;
-    if (account) return { accountId: account.id, displayName: account.displayName, signedInAt: session.signedInAt || "" };
-  } catch {
-    // Treat storage failures as signed out.
-  }
-  return null;
-}
-
-function saveAuthSession(session) {
-  try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  } catch {
-    // Session can still continue in memory.
-  }
-}
-
-function normalizeAccountId(value) {
-  const normalized = String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
-  return normalized ? encodeURIComponent(normalized) : "";
-}
-
-async function hashPassword(accountId, password) {
-  const text = `${accountId}:${password}`;
-  if (window.crypto?.subtle && window.TextEncoder) {
-    const data = new TextEncoder().encode(text);
-    const digest = await window.crypto.subtle.digest("SHA-256", data);
-    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-  }
-  return `fallback:${btoa(unescape(encodeURIComponent(text)))}`;
-}
-
-function accountStorageSuffix() {
-  return authSession?.accountId ? `.${authSession.accountId}` : "";
-}
-
 function stateStorageKey() {
-  return `${STORAGE_KEY}${accountStorageSuffix()}`;
+  return STORAGE_KEY;
 }
 
 function resetFlagKey(baseKey) {
-  return `${baseKey}${accountStorageSuffix()}`;
-}
-
-function migrateAnonymousStateToAccount(displayName) {
-  try {
-    const targetKey = stateStorageKey();
-    if (localStorage.getItem(targetKey)) return;
-    const anonymousState = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (!anonymousState?.user || !Array.isArray(anonymousState.habits)) return;
-    anonymousState.user = { ...anonymousState.user, name: anonymousState.user.name || displayName };
-    localStorage.setItem(targetKey, JSON.stringify(anonymousState));
-  } catch {
-    // Migration is best-effort; a fresh account state is created if it fails.
-  }
+  return baseKey;
 }
 
 function loadState() {
@@ -2185,7 +2396,6 @@ function loadState() {
     // The preview still works with in-memory data in that case.
   }
   const fresh = structuredCloneSafe(initialState);
-  if (authSession?.displayName) fresh.user.name = authSession.displayName;
   return fresh;
 }
 
@@ -2235,6 +2445,43 @@ function clearPreviousCalendarTasks() {
   } catch {
     // file:// previews without localStorage already start from an empty task list.
   }
+}
+
+function seedCfaStudyPlan() {
+  if (!state) return;
+  const normalizedPlanHabits = cfaStudyPlanHabits.map(normalizeSeededPlanHabit);
+  const planById = new Map(normalizedPlanHabits.map(habit => [habit.id, habit]));
+  const existingIds = new Set(state.habits.map(habit => habit.id));
+
+  state.habits = state.habits.map(habit => {
+    const seededHabit = planById.get(habit.id);
+    return seededHabit ? { ...habit, ...seededHabit } : habit;
+  });
+
+  const missingPlanHabits = normalizedPlanHabits.filter(habit => !existingIds.has(habit.id));
+  if (missingPlanHabits.length) state.habits.push(...missingPlanHabits);
+
+  try {
+    localStorage.setItem(CFA_PLAN_VERSION_KEY, CFA_PLAN_VERSION);
+  } catch {
+    // The seeded plan still works for the current page lifetime.
+  }
+  saveState();
+}
+
+function normalizeSeededPlanHabit(habit) {
+  const difficulty = habit.difficulty || "challenge";
+  return {
+    ...habit,
+    icon: habit.icon || "📚",
+    difficulty,
+    points: habit.points || difficultyPoints[difficulty],
+    isActive: true,
+    isDaily: Boolean(habit.isDaily),
+    requiresPhoto: Boolean(habit.requiresPhoto),
+    createdAt: habit.createdAt || habit.startAt.slice(0, 10),
+    planTag: habit.planTag || "CFA一级二战"
+  };
 }
 
 function normalizeState(saved) {
